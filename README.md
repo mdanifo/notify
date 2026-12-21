@@ -81,6 +81,8 @@ CI runs it on Python 3.9 and 3.12.
 
 ## Infrastructure
 
-`infra/` holds two account-wide CloudFormation stacks, the shared alarms SNS
-topic and the account CloudTrail; see [infra/README.md](infra/README.md). They
-are not part of the Python package.
+None. The two account-wide stacks that used to live in `infra/`, the shared
+alarms SNS topic (`shared-alarms`) and the account CloudTrail
+(`account-trail`), moved to the AWS foundation in tech-misc
+(`aws-foundation/`) on 2026-12-21, next to the function that mails the alarm
+topic.
