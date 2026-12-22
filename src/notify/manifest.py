@@ -306,6 +306,19 @@ class Setting:
             raise ValueProblem(f"{self.key} must be at most {self.to_json(self.max)}")
         return value
 
+    def to_text(self, value: Any) -> str:
+        """A typed value as the text a parameter of its own, or an environment
+        variable, holds: ``true``, ``a,b,c``, ``07:30``. ``parse`` reads it
+        back. Nothing for a value that is not set."""
+        value = self.to_json(value)
+        if value is None:
+            return ""
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, list):
+            return ",".join(value)
+        return str(value)
+
     def to_json(self, value: Any) -> Any:
         """A typed value in the form the stored document holds it."""
         if value is None:
@@ -731,23 +744,33 @@ def load_manifest(path: Any) -> Manifest:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ManifestError([f"cannot read the manifest: {exc.strerror or exc}"], str(path)) from None
-    if path.suffix.lower() == ".json":
+    return read_manifest(text, str(path), as_json=path.suffix.lower() == ".json")
+
+
+def read_manifest(text: str, source: str = "", *, as_json: bool = False) -> Manifest:
+    """Check a manifest held as text: YAML, or JSON with ``as_json``.
+
+    For a caller that got the text from somewhere other than a file, such as
+    the settings service, which reads each project's manifest from its
+    repository.
+    """
+    if as_json:
         try:
             data = json.loads(text)
         except ValueError as exc:
-            raise ManifestError([f"not valid JSON: {exc}"], str(path)) from None
+            raise ManifestError([f"not valid JSON: {exc}"], source) from None
     else:
         try:
             import yaml  # optional dependency: the "settings" extra
         except ImportError:
             raise ManifestError(
-                ['reading a YAML manifest needs PyYAML: pip install "notify[settings]"'], str(path)
+                ['reading a YAML manifest needs PyYAML: pip install "notify[settings]"'], source
             ) from None
         try:
             data = yaml.safe_load(text)
         except yaml.YAMLError as exc:
-            raise ManifestError([f"not valid YAML: {exc}"], str(path)) from None
-    return parse_manifest(data, str(path))
+            raise ManifestError([f"not valid YAML: {exc}"], source) from None
+    return parse_manifest(data, source)
 
 
 # --- the project's document ---------------------------------------------------------

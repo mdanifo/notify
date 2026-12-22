@@ -518,3 +518,35 @@ def test_the_rest_of_the_edges(tmp_path, monkeypatch):
     path.write_text("project: p\nprefix: /p/prod\n")
     with pytest.raises(ManifestError, match=r'pip install "notify\[settings\]"'):
         m.load_manifest(path)
+
+
+def test_a_value_as_parameter_text_reads_back_the_same():
+    import datetime as dt
+    from decimal import Decimal
+
+    cases = [
+        ("bool", True, "true"),
+        ("bool", False, "false"),
+        ("int", 30, "30"),
+        ("float", 2.5, "2.5"),
+        ("string", "hello", "hello"),
+        ("list", ["alpha", "beta"], "alpha,beta"),
+        ("time", dt.time(7, 30), "07:30"),
+        ("duration", dt.timedelta(minutes=90), "1h30m"),
+        ("money", Decimal("12.50"), "12.50"),
+    ]
+    for kind, value, text in cases:
+        one = setting(kind, default=None)
+        assert one.to_text(value) == text, kind
+        assert one.parse(text) == value, kind
+    assert setting("int", default=None).to_text(None) == ""
+
+
+def test_a_manifest_is_read_from_text():
+    text = "project: example\nprefix: /example/prod\nsettings:\n  - {key: pct, type: int, default: 30}\n"
+    assert m.read_manifest(text, "example.yaml").setting("pct").default == 30
+    assert m.read_manifest('{"project": "example", "prefix": "/example/prod"}', as_json=True).project == "example"
+    with pytest.raises(ManifestError, match="example.yaml: not valid YAML"):
+        m.read_manifest("project: [", "example.yaml")
+    with pytest.raises(ManifestError, match="not valid JSON"):
+        m.read_manifest("{", as_json=True)

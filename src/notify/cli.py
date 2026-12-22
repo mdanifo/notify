@@ -49,26 +49,16 @@ def _check(paths: List[str]) -> int:
     return 1 if failed else 0
 
 
-def _text(value: Any) -> str:
-    """A value as a shell script wants it: true/false, a,b,c, or nothing for unset."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, list):
-        return ",".join(value)
-    return str(value)
-
-
 def _get(args: argparse.Namespace, env: Dict[str, str]) -> int:
     cfg = load(args.manifest, env=env)
     if args.all:
-        rows = cfg.describe()
         if args.json:
-            print(json.dumps(rows, indent=2))
-        else:
-            for row in rows:
-                print(f"{row['key']}\t{_text(row['value'])}\t{row['origin']}")
+            print(json.dumps(cfg.describe(), indent=2))
+            return 0
+        for setting in cfg.manifest.settings:
+            value, origin = cfg.resolve(setting.key)
+            shown = ("(set)" if value else "") if setting.secret else setting.to_text(value)
+            print(f"{setting.key}\t{shown}\t{origin}")
         return 0
     if not args.key:
         print("notify get: name a setting, or use --all", file=sys.stderr)
@@ -81,8 +71,8 @@ def _get(args: argparse.Namespace, env: Dict[str, str]) -> int:
     if setting.secret:
         print(f"notify get: {args.key} is a secret and is not printed", file=sys.stderr)
         return 2
-    value = setting.to_json(cfg.get(args.key))
-    print(json.dumps(value) if args.json else _text(value))
+    value = cfg.get(args.key)
+    print(json.dumps(setting.to_json(value)) if args.json else setting.to_text(value))
     return 0
 
 
