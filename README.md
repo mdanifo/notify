@@ -1,19 +1,27 @@
 # notify
 
-Email notification helpers shared by the personal projects
-(`bronco-price-alerter`, `flight-price-alerter`, `virtual-closet`): an
-`EmailConfig`, `send_email`, `log_alert` as the no-credentials fallback, and
-`smtp_config` to resolve the settings from environment variables or AWS SSM
-Parameter Store.
+Settings and notifications shared by the personal projects
+(`bronco-price-alerter`, `flight-price-alerter`, `virtual-closet`).
+
+- **Email helpers**: an `EmailConfig`, `send_email`, `log_alert` as the
+  no-credentials fallback, and `smtp_config` to resolve the settings from
+  environment variables or AWS SSM Parameter Store.
+- **Push**: `send_push`, through ntfy.
+- **Settings**: a project declares its settings and notifications in a
+  manifest and reads them typed, with one place to change them.
+- **Send by rule**: `cfg.send("deal-alert", ...)` goes out on the channels, to
+  the people and at the loudness that the notification's rule says.
+
+The email helpers are as they were in 0.2.0; the rest is new in 0.3.0.
 
 ## Install
 
 There is no PyPI package. Install from git, pinned to a tag:
 
 ```bash
-pip install "notify @ git+https://github.com/mdanifo/notify@v0.2.0"
+pip install "notify @ git+https://github.com/mdanifo/notify@v0.3.0"
 # with the SSM Parameter Store path:
-pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.2.0"
+pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.3.0"
 ```
 
 `boto3` is only needed for the SSM path. A caller configured from environment
@@ -135,6 +143,73 @@ the 15 seconds.
 
 `notify check [settings.yaml ...]` checks manifests and exits 1 if one is not
 valid. Run it in the project's tests.
+
+## Sending a notification
+
+```python
+result = cfg.send("deal-alert", "Cleats in stock", "Size 10, $89",
+                  url="https://example.com/p/123", tags=["shopping_bags"])
+```
+
+The manifest's rule for the notification, with whatever was changed centrally
+laid over it, decides the rest:
+
+| Rule field | Values | Default |
+|------------|--------|---------|
+| `enabled` | on or off | on |
+| `channels` | `email`, `push` | `[email]` |
+| `to` | people by id; `owner` is the project's own recipient | `[owner]` |
+| `topic` | which of a person's push topics | `default` |
+| `priority` | `min` `low` `default` `high` `urgent` | `default` |
+| `quiet_hours` | `respect` or `ignore` | `respect` |
+
+- **Off, or everything paused**: nothing is sent, and `result.suppressed` says
+  `off` or `paused`. Not an error.
+- **Quiet hours**: a push is delivered at low priority, which makes no sound.
+  Nothing is held back. Email is not affected.
+- **`critical: true`** in the manifest, or **`urgent=True`** in the call:
+  ignores off, pause and quiet hours.
+- **`channels=["push"]`** in the call picks among the channels the rule
+  allows, for an application whose items choose their own channel. If the rule
+  allows none of them, the rule's channels are used.
+- **A channel fails**: the rule's other channels are tried; for a critical
+  notification, every channel. `result.failed` lists what failed and why.
+- **Nothing went out**: the subject and text are logged at ERROR (event
+  `notification_undelivered`) and `DeliveryError` is raised, so the job fails
+  instead of carrying on unheard. `raise_errors=False` returns the result
+  instead.
+
+Recipients come from the people document (`<shared>/people`). `owner`, and
+anyone not listed there, is the project's own recipient, which is what the
+email helpers already read: `ALERT_EMAIL_TO` or `alert-email/to` for email,
+`NTFY_TOPIC` or `ntfy/topic` for push. So a project can move to `send` before
+anyone is listed centrally. The mail login is `smtp/username` and
+`smtp/password`, shared prefix first.
+
+A push topic on the public ntfy server works like a password: whoever knows
+it can read and publish. No log line or error from this package holds a
+topic, an address, a token or a password.
+
+`send_push(title, message, PushConfig(topic), priority=..., tags=..., click=...)`
+is the helper underneath, for a caller that does its own deciding.
+
+## Command line
+
+For shell scripts and cron jobs. `--manifest` names the manifest; otherwise
+`$NOTIFY_MANIFEST`, then `settings.yaml` in the working directory.
+
+```bash
+notify check settings.yaml                 # exit 1 if a manifest is not valid
+notify get buy_now_discount_pct            # prints 30
+notify get --all                           # every setting, its value and where it came from
+notify send backup-failed --subject "Backup failed" --body - < "$log"
+```
+
+`notify send` exits 0 when the notification went out, or when its rule says
+it should not; 1 when it could not be delivered; 2 when the call itself is
+wrong. `--topic-file PATH` names a file holding a push topic to use when
+nothing else gives one, so an alert from a machine still goes out when the
+central settings cannot be read. `notify get` does not print a secret.
 
 ## Tests
 

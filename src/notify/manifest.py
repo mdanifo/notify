@@ -986,3 +986,91 @@ def write_global(paused_until: Optional[dt.datetime], quiet_hours: Optional[Mapp
             "tz": window.tz,
         }
     return json.dumps(out, sort_keys=True, separators=(",", ":"))
+
+
+# --- people -------------------------------------------------------------------------
+
+_EMAIL = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+")
+# What ntfy accepts as a topic.
+_TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+@dataclass(frozen=True)
+class Person:
+    """Someone a notification can go to: an e-mail address, and push topics by name."""
+
+    id: str
+    name: str = ""
+    email: Optional[str] = None
+    topics: Mapping[str, str] = field(default_factory=dict)
+
+    def topic(self, name: str = DEFAULT_TOPIC) -> Optional[str]:
+        """The topic of that name, or the person's default one."""
+        return self.topics.get(name) or self.topics.get(DEFAULT_TOPIC)
+
+    def __repr__(self) -> str:  # addresses and topics stay out of logs
+        return f"Person(id={self.id!r})"
+
+
+def _person(ident: str, raw: Any) -> Person:
+    if not _NAME.fullmatch(ident) or ident == OWNER:
+        raise ValueProblem("a person's id must be a short lower-case name, and not 'owner'")
+    if not isinstance(raw, Mapping):
+        raise ValueProblem(f"{ident} must have a name, an email or topics")
+    name = raw.get("name") or ""
+    if not isinstance(name, str):
+        raise ValueProblem(f"{ident}: name must be text")
+    email = raw.get("email")
+    if email is not None and (not isinstance(email, str) or not _EMAIL.fullmatch(email.strip())):
+        raise ValueProblem(f"{ident}: email is not an e-mail address")
+    topics = raw.get("topics")
+    if topics is None:
+        topics = {}
+    if not isinstance(topics, Mapping):
+        raise ValueProblem(f"{ident}: topics must map a name to a topic")
+    for key, topic in topics.items():
+        if not isinstance(key, str) or not _NAME.fullmatch(key):
+            raise ValueProblem(f"{ident}: a topic's name must be a short lower-case name")
+        if not isinstance(topic, str) or not _TOPIC.fullmatch(topic):
+            raise ValueProblem(f"{ident}: topic {key} is not an ntfy topic (letters, digits, - and _)")
+    return Person(ident, name.strip(), email.strip() if email else None, dict(topics))
+
+
+def read_people(raw: Optional[str]) -> Tuple[Dict[str, Person], List[str]]:
+    """The people and what was wrong. An entry that does not fit is left out."""
+    people: Dict[str, Person] = {}
+    problems: List[str] = []
+    if raw is None or not raw.strip():
+        return people, problems
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return people, ["the people document is not JSON"]
+    if not isinstance(data, Mapping):
+        return people, ["the people document is not a JSON object"]
+    for ident, entry in data.items():
+        try:
+            people[str(ident)] = _person(str(ident), entry)
+        except ValueProblem as exc:
+            problems.append(str(exc))
+    return people, problems
+
+
+def write_people(people: Mapping[str, Mapping[str, Any]]) -> str:
+    """The people document to store. Raises ``ValueProblem`` for an entry
+    that does not fit, or when it is longer than a parameter can hold."""
+    out: Dict[str, Any] = {}
+    problems: List[str] = []
+    for ident, entry in people.items():
+        try:
+            person = _person(str(ident), entry)
+        except ValueProblem as exc:
+            problems.append(str(exc))
+            continue
+        out[person.id] = {"name": person.name, "email": person.email, "topics": dict(person.topics)}
+    if problems:
+        raise ValueProblem("; ".join(problems))
+    text = json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if len(text) > DOC_LIMIT:
+        raise ValueProblem(f"the people take {len(text)} characters; a parameter holds {DOC_LIMIT}")
+    return text

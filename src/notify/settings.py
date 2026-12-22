@@ -39,6 +39,7 @@ from .manifest import (
     read_doc,
     read_global,
 )
+from .sending import DeliveryError, SendResult, channels_ready, send
 from .sources import FileSource, NullSource, SourceError, SsmSource, pick_source
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ DEFAULT_MANIFEST = "settings.yaml"
 __all__ = [
     "Settings",
     "load",
+    "DeliveryError",
+    "SendResult",
     "FileSource",
     "NullSource",
     "SsmSource",
@@ -133,6 +136,11 @@ class Settings:
         self._warned.discard(("source", name))
         self._cache[name] = (value, now)
         return value
+
+    def _unreadable(self, names: Any) -> bool:
+        """Whether the last attempt to read any of these parameters failed
+        (as opposed to finding it not set)."""
+        return any(("source", name) in self._warned for name in names)
 
     def refresh(self) -> None:
         """Forget what was read, so the next lookup asks the source again.
@@ -247,6 +255,19 @@ class Settings:
         if notification.critical:
             return True
         return self.rule(notification_id).enabled and not self.paused(now)
+
+    def send(self, notification_id: str, subject: str, body: str, **options: Any) -> SendResult:
+        """Send a declared notification by its central rule: see ``notify.sending``.
+
+        Options: ``html``, ``url``, ``channels``, ``priority``, ``tags``,
+        ``urgent``, ``fallback``, ``raise_errors``. Raises ``DeliveryError``
+        when nothing went out and nothing said it should not.
+        """
+        return send(self, notification_id, subject, body, **options)
+
+    def channels_ready(self) -> Dict[str, bool]:
+        """Which channels could deliver to the project's own recipient right now."""
+        return channels_ready(self)
 
 
 def load(
