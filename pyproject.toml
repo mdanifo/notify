@@ -15,7 +15,12 @@ dependencies = []
 [project.optional-dependencies]
 # Only needed for the SSM Parameter Store path; env-only callers don't need it.
 ssm = ["boto3>=1.28"]
-dev = ["pytest>=7", "boto3>=1.28"]
+# Reading a YAML manifest (notify.settings). The email helpers need neither extra.
+settings = ["PyYAML>=6"]
+dev = ["pytest>=7", "boto3>=1.28", "PyYAML>=6"]
+
+[project.scripts]
+notify = "notify.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

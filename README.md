@@ -69,6 +69,73 @@ resolve, which is the cue to fall back to `log_alert`. Secrets live as SSM
 Use a Gmail App Password, not the account password:
 https://support.google.com/accounts/answer/185833
 
+## Settings
+
+A project declares its settings and notifications in a manifest, `settings.yaml`,
+and reads them through `notify.settings`. Needs the `settings` extra for YAML
+(`pip install "notify[settings,ssm] @ git+https://github.com/mdanifo/notify@<tag>"`);
+a `settings.json` manifest needs nothing.
+
+```yaml
+project: example                       # short id, unique
+title: Example
+prefix: /example/prod               # this project's Parameter Store path
+settings:
+  - key: buy_now_discount_pct
+    type: int                       # bool int float string enum list time duration money secret
+    default: 30
+    min: 0
+    max: 90
+    env: BUY_NOW_DISCOUNT_PCT       # optional: an environment variable that overrides it
+    title: Buy-now discount
+    help: A deal at or above this discount is flagged "buy now".
+  - key: ntfy.topic
+    type: secret                    # its own SecureString: /example/prod/ntfy/topic
+notifications:
+  - id: deal-alert
+    title: Deal alerts
+    schedule: checked every 10 minutes
+    default: {channels: [push], to: [owner]}
+  - id: watcher-failed
+    critical: true                  # cannot be switched off, paused or made quiet
+```
+
+```python
+from notify import settings
+
+cfg = settings.load("settings.yaml")
+pct = cfg.get("buy_now_discount_pct")   # an int; time, duration and money come typed too
+if cfg.enabled("deal-alert"):           # on, and nothing is paused
+    ...
+```
+
+Each setting resolves in this order: its environment variable (only if the
+manifest names one; empty counts as unset), then the centrally changed value,
+then the manifest's default. Nothing fails because the central store does:
+what cannot be read is the last value this process saw, or the default, and a
+stored value that does not fit its setting is ignored with a warning. Only a
+key the manifest does not declare raises (`UnknownSetting`), so a typo fails a
+test.
+
+What was changed centrally is one JSON document per project, the parameter
+`<prefix>/settings`, holding only what differs from the defaults. Secrets, and
+settings that name a `param`, are parameters of their own. `notify.manifest`
+reads and writes these documents; the settings service uses the same code.
+
+| Source | Reads | Used when |
+|--------|-------|-----------|
+| `ssm`  | Parameter Store, each value reused for 15 seconds | inside a Lambda function, or `NOTIFY_SETTINGS_SOURCE=ssm` |
+| `file` | `~/.config/danifo-settings/<project>/settings.json`, or `$NOTIFY_SETTINGS_DIR/settings.json`, read again whenever it changes | that file exists, or `NOTIFY_SETTINGS_SOURCE=file` |
+| `none` | nothing: environment variables and defaults | otherwise, or `NOTIFY_SETTINGS_SOURCE=none` |
+
+Set `NOTIFY_SETTINGS_SOURCE=none` in a test suite, so a run on a machine that
+has synced files does not read production's settings. `NOTIFY_MANIFEST` names
+the manifest when `load()` is given no path, and `NOTIFY_SETTINGS_TTL` changes
+the 15 seconds.
+
+`notify check [settings.yaml ...]` checks manifests and exits 1 if one is not
+valid. Run it in the project's tests.
+
 ## Tests
 
 ```bash
