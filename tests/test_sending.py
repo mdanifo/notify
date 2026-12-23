@@ -168,6 +168,7 @@ MANIFEST = parse_manifest(
             {"id": "deal-alert", "default": {"channels": ["push", "email"], "priority": "high"}},
             {"id": "push-only", "default": {"channels": ["push"]}},
             {"id": "job-failed", "critical": True},
+            {"id": "gifts-bought", "fixed_recipients": True},
         ],
     }
 )
@@ -276,6 +277,16 @@ def test_recipients_come_from_the_people_and_the_unknown_fall_back_to_the_owner(
     logged = " ".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
     for secret in (ADDRESS, "sam@example.com", "owner@example.com", TOPIC, "alex-deals", "owner-topic", "app-password"):
         assert secret not in logged, secret
+
+
+def test_a_notification_with_fixed_recipients_reaches_nobody_else(monkeypatch):
+    out = Outbox(monkeypatch)
+    people = write_people({"alex": {"email": ADDRESS, "topics": {"default": TOPIC}}})
+    stored = rules(**{"gifts-bought": {"to": ["owner", "alex"], "channels": ["email", "push"]}})
+    result = make(Source(**{DOC: stored, PEOPLE: people})).send("gifts-bought", "Bought", "A present")
+    assert result.sent == ("email", "push")  # the channels did change, the recipients did not
+    assert [mail["config"].to_address for mail in out.mails] == ["owner@example.com"]
+    assert [push["config"].topic for push in out.pushes] == ["owner-topic"]
 
 
 def test_a_person_left_out_of_the_people_is_reported_once(monkeypatch, caplog):
