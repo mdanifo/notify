@@ -260,8 +260,8 @@ class Settings:
         """Send a declared notification by its central rule: see ``notify.sending``.
 
         Options: ``html``, ``url``, ``channels``, ``priority``, ``tags``,
-        ``urgent``, ``fallback``, ``raise_errors``. Raises ``DeliveryError``
-        when nothing went out and nothing said it should not.
+        ``urgent``, ``fallback``, ``fallback_topic``, ``raise_errors``. Raises
+        ``DeliveryError`` when nothing went out and nothing said it should not.
         """
         return send(self, notification_id, subject, body, **options)
 

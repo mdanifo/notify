@@ -100,13 +100,31 @@ def test_send_falls_back_to_a_topic_file(manifest, capsys, pushes, tmp_path):
     argv = ["send", "backup-failed", "--subject", "Backup failed", "--manifest", manifest]
     assert run(capsys, [*argv, "--topic-file", str(topic)])[0] == 0
     assert pushes[0]["topic"] == "file-topic"
-    # A topic the environment gives wins; a file that is missing or empty changes nothing.
+    # A topic the environment gives wins; a file that is missing, empty or not text changes nothing.
     assert run(capsys, [*argv, "--topic-file", str(topic)], {"NTFY_TOPIC": "env-topic"})[0] == 0
     assert pushes[1]["topic"] == "env-topic"
     (tmp_path / "empty").write_text("\n")
-    for missing in (str(tmp_path / "absent"), str(tmp_path / "empty")):
+    (tmp_path / "binary").write_bytes(b"\xff\xfe\x00")
+    for missing in (str(tmp_path / "absent"), str(tmp_path / "empty"), str(tmp_path / "binary")):
         code, out, err = run(capsys, [*argv, "--topic-file", missing])
         assert (code, out) == (1, "") and "push: no push topic is configured" in err
+
+
+@pytest.mark.parametrize("name", ["/example/prod/ntfy/topic", "/shared/prod/ntfy/topic"])
+def test_a_topic_set_centrally_comes_before_the_topic_file(manifest, capsys, pushes, tmp_path, name):
+    topic = tmp_path / "ntfy-topic"
+    topic.write_text("file-topic\n")
+    synced = tmp_path / "settings.json"
+    env = {"NOTIFY_SETTINGS_SOURCE": "file", "NOTIFY_SETTINGS_DIR": str(tmp_path)}
+    argv = ["send", "backup-failed", "--subject", "s", "--topic-file", str(topic), "--manifest", manifest]
+    synced.write_text(json.dumps({"parameters": {name: "central-topic"}}))
+    assert run(capsys, argv, env)[0] == 0
+    # Nothing set there, or nothing to read: the file's.
+    synced.write_text(json.dumps({"parameters": {}}))
+    assert run(capsys, argv, env)[0] == 0
+    synced.unlink()
+    assert run(capsys, argv, env)[0] == 0
+    assert [push["topic"] for push in pushes] == ["central-topic", "file-topic", "file-topic"]
 
 
 def test_send_says_why_nothing_went_out(manifest, capsys, pushes, tmp_path):

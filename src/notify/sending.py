@@ -21,7 +21,9 @@ the caller says what happened. In order:
    document. ``owner``, and anyone not found there, is the project's own
    alert recipient: ``ALERT_EMAIL_TO`` or ``alert-email/to``, and
    ``NTFY_TOPIC`` or ``ntfy/topic``, under the project's prefix, then the
-   shared one. So a project works before anyone is listed centrally.
+   shared one. So a project works before anyone is listed centrally. When none
+   of these names a topic, or the central settings cannot be read, it is the
+   caller's ``fallback_topic``.
 5. **Fallback.** When every channel tried has failed, the rule's other
    channels are tried, and for a ``critical`` notification any channel is.
 
@@ -127,7 +129,7 @@ def _people(cfg: Any) -> Dict[str, Person]:
     return people
 
 
-def _recipients(cfg: Any, rule: Any, channel: str) -> List[str]:
+def _recipients(cfg: Any, rule: Any, channel: str, fallback: Optional[str] = None) -> List[str]:
     """The addresses (or topics) the rule's people have for this channel."""
     people = _people(cfg) if any(name != OWNER for name in rule.to) else {}
     found: List[str] = []
@@ -153,6 +155,7 @@ def _recipients(cfg: Any, rule: Any, channel: str) -> List[str]:
             own = _first(cfg, "ALERT_EMAIL_TO", _both(cfg, "alert-email/to"))
         else:
             own = _first(cfg, "NTFY_TOPIC", _both(cfg, "ntfy/topic"))
+        own = own or fallback
         if own and own not in found:
             found.append(own)
     return found
@@ -183,9 +186,16 @@ def _send_email(cfg: Any, rule: Any, subject: str, body: str, html: Optional[str
 
 
 def _send_push(
-    cfg: Any, rule: Any, subject: str, body: str, url: Optional[str], priority: str, tags: Sequence[str]
+    cfg: Any,
+    rule: Any,
+    subject: str,
+    body: str,
+    url: Optional[str],
+    priority: str,
+    tags: Sequence[str],
+    fallback_topic: Optional[str],
 ) -> None:
-    topics = _recipients(cfg, rule, "push")
+    topics = _recipients(cfg, rule, "push", fallback_topic)
     if not topics:
         names = _both(cfg, "ntfy/topic") + [cfg.manifest.people_parameter]
         raise _absent(cfg, names, "no push topic is configured", "the push topic")
@@ -234,6 +244,7 @@ def send(
     tags: Sequence[str] = (),
     urgent: bool = False,
     fallback: bool = True,
+    fallback_topic: Optional[str] = None,
     raise_errors: bool = True,
     now: Optional[dt.datetime] = None,
 ) -> SendResult:
@@ -293,7 +304,7 @@ def send(
             if channel == "email":
                 _send_email(cfg, rule, subject, body, html, url)
             else:
-                _send_push(cfg, rule, subject, body, url, push_level, tags)
+                _send_push(cfg, rule, subject, body, url, push_level, tags, fallback_topic)
                 went_quietly = went_quietly or push_level != level
         except Exception as exc:
             reason = _reason(exc)

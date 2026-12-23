@@ -76,15 +76,18 @@ def _get(args: argparse.Namespace, env: Dict[str, str]) -> int:
     return 0
 
 
+def _topic_in(path: Optional[str]) -> Optional[str]:
+    """The push topic this file holds; None when it holds none or cannot be read."""
+    if not path:
+        return None
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
 def _send(args: argparse.Namespace, env: Dict[str, str]) -> int:
-    if args.topic_file and not env.get("NTFY_TOPIC"):
-        try:
-            with open(os.path.expanduser(args.topic_file), encoding="utf-8") as handle:
-                topic = handle.read().strip()
-        except OSError:
-            topic = ""
-        if topic:
-            env["NTFY_TOPIC"] = topic
     body = sys.stdin.read() if args.body == "-" else args.body
     cfg = load(args.manifest, env=env)
     try:
@@ -97,6 +100,7 @@ def _send(args: argparse.Namespace, env: Dict[str, str]) -> int:
             priority=args.priority,
             tags=args.tag or (),
             urgent=args.urgent,
+            fallback_topic=_topic_in(args.topic_file),
         )
     except UnknownNotification as exc:
         print(f"notify send: {exc.args[0]}", file=sys.stderr)
