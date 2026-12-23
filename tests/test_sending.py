@@ -195,6 +195,15 @@ class Source:
         return self.parameters.get(name)
 
 
+class Down:
+    """A source that cannot be read."""
+
+    ttl = 0.0
+
+    def parameter(self, name):
+        raise settings.SourceError("Parameter Store: AccessDeniedException")
+
+
 class Outbox:
     """Records what would be mailed and pushed; ``fail`` names channels that raise."""
 
@@ -446,13 +455,6 @@ def test_a_channel_that_is_not_configured_says_so(monkeypatch):
 
 def test_an_unreadable_store_is_not_called_not_configured(monkeypatch, caplog):
     Outbox(monkeypatch)
-
-    class Down:
-        ttl = 0.0
-
-        def parameter(self, name):
-            raise settings.SourceError("Parameter Store: AccessDeniedException")
-
     with pytest.raises(DeliveryError, match="email: the e-mail recipient could not be read from the central settings"):
         make(Down(), env={}).send("digest", "s", "b")
     with pytest.raises(DeliveryError, match="email: the mail login could not be read from the central settings"):
@@ -461,6 +463,23 @@ def test_an_unreadable_store_is_not_called_not_configured(monkeypatch, caplog):
         make(Down(), env={}).send("push-only", "s", "b")
     # With the environment complete the outage costs nothing: the default rule applies.
     assert make(Down()).send("deal-alert", "s", "b").sent == ("push", "email")
+
+
+def test_the_fallback_topic_is_for_when_nothing_else_names_one(monkeypatch):
+    out = Outbox(monkeypatch)
+    to_alex = {DOC: rules(**{"push-only": {"to": ["alex"]}}), PEOPLE: write_people({"alex": {"topics": {"default": TOPIC}}})}
+    for cfg, topic in (
+        (make(env={}), "spare-topic"),
+        (make(Down(), env={}), "spare-topic"),
+        (make(), "owner-topic"),
+        (make(Source(**{f"{MANIFEST.prefix}/ntfy/topic": "central-topic"}), env={}), "central-topic"),
+        (make(Source(**to_alex), env={}), TOPIC),
+    ):
+        assert cfg.send("push-only", "s", "b", fallback_topic="spare-topic").sent == ("push",)
+        assert out.pushes.pop()["config"].topic == topic
+    # It is no address: an e-mail still needs a recipient.
+    with pytest.raises(DeliveryError, match="email: no e-mail recipient is configured"):
+        make(env={}).send("digest", "s", "b", fallback_topic="spare-topic")
 
 
 def test_what_was_not_delivered_is_in_the_log(monkeypatch, caplog):

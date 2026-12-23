@@ -19,9 +19,9 @@ The email helpers are as they were in 0.2.0; the rest is new in 0.3.0.
 There is no PyPI package. Install from git, pinned to a tag:
 
 ```bash
-pip install "notify @ git+https://github.com/mdanifo/notify@v0.4.0"
+pip install "notify @ git+https://github.com/mdanifo/notify@v0.4.1"
 # with the SSM Parameter Store path:
-pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.4.0"
+pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.4.1"
 ```
 
 `boto3` is only needed for the SSM path. A caller configured from environment
@@ -187,8 +187,9 @@ Recipients come from the people document (`<shared>/people`). `owner`, and
 anyone not listed there, is the project's own recipient, which is what the
 email helpers already read: `ALERT_EMAIL_TO` or `alert-email/to` for email,
 `NTFY_TOPIC` or `ntfy/topic` for push. So a project can move to `send` before
-anyone is listed centrally. The mail login is `smtp/username` and
-`smtp/password`, shared prefix first.
+anyone is listed centrally. `fallback_topic=` in the call is the topic to use
+when neither names one, or the central settings cannot be read. The mail login
+is `smtp/username` and `smtp/password`, shared prefix first.
 
 A push topic on the public ntfy server works like a password: whoever knows
 it can read and publish. No log line or error from this package holds a
