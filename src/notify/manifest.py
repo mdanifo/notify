@@ -432,6 +432,8 @@ class Notification:
 
     ``critical`` marks a failure alert: it can be routed elsewhere but not
     switched off, and it ignores the global pause and quiet hours.
+    ``fixed_recipients`` marks one that must reach nobody else: who gets it is
+    the manifest's to say, and a document cannot change it.
     """
 
     id: str
@@ -439,6 +441,7 @@ class Notification:
     help: str = ""
     schedule: str = ""
     critical: bool = False
+    fixed_recipients: bool = False
     default: Rule = field(default_factory=Rule)
 
     def effective(self, fields: Optional[Mapping[str, Any]] = None) -> Rule:
@@ -446,7 +449,18 @@ class Notification:
         rule = self.default.merged(fields or {})
         if self.critical and not rule.enabled:
             rule = dataclasses.replace(rule, enabled=True)
+        if self.fixed_recipients:
+            rule = dataclasses.replace(rule, to=self.default.to)
         return rule
+
+    def refused(self, fields: Mapping[str, Any]) -> Dict[str, str]:
+        """The fields of an override this notification does not take, each with the reason."""
+        out: Dict[str, str] = {}
+        if self.critical and fields.get("enabled") is False:
+            out["enabled"] = f"{self.id} is critical and cannot be switched off"
+        if self.fixed_recipients and "to" in fields:
+            out["to"] = f"{self.id} has fixed recipients: its project says who gets it"
+        return out
 
 
 # --- the manifest -------------------------------------------------------------------
@@ -500,7 +514,7 @@ _TOP_FIELDS = {"project", "title", "prefix", "shared_prefix", "settings", "notif
 _SETTING_FIELDS = {
     "key", "type", "default", "title", "help", "group", "env", "param", "min", "max", "choices", "pattern",
 }  # fmt: skip
-_NOTIFICATION_FIELDS = {"id", "title", "help", "schedule", "critical", "default"}
+_NOTIFICATION_FIELDS = {"id", "title", "help", "schedule", "critical", "fixed_recipients", "default"}
 
 
 def _text(item: Mapping[str, Any], name: str, what: str, problems: List[str]) -> str:
@@ -627,24 +641,27 @@ def _parse_notification(item: Any, n: int, problems: List[str]) -> Optional[Noti
     found: List[str] = []
     for name in sorted(set(map(str, item)) - _NOTIFICATION_FIELDS):
         found.append(f"{what}: unknown field {name!r}")
-    critical = item.get("critical", False)
-    if not isinstance(critical, bool):
-        found.append(f"{what}: critical must be true or false")
-        critical = False
+    flags: Dict[str, bool] = {}
+    for name in ("critical", "fixed_recipients"):
+        flag = item.get(name, False)
+        if not isinstance(flag, bool):
+            found.append(f"{what}: {name} must be true or false")
+        flags[name] = flag is True
     rule = Rule()
     if item.get("default") is not None:
         try:
             rule = rule.merged(parse_rule_fields(item["default"]))
         except ValueProblem as exc:
             found.append(f"{what}: default: {exc}")
-    if critical and not rule.enabled:
+    if flags["critical"] and not rule.enabled:
         found.append(f"{what}: a critical notification cannot be off by default")
     notification = Notification(
         id=ident,
         title=_text(item, "title", what, found),
         help=_text(item, "help", what, found),
         schedule=_text(item, "schedule", what, found),
-        critical=critical,
+        critical=flags["critical"],
+        fixed_recipients=flags["fixed_recipients"],
         default=rule,
     )
     problems.extend(found)
@@ -835,14 +852,20 @@ def read_doc(manifest: Manifest, raw: Optional[str]) -> Doc:
         notifications = {}
     for ident, value in notifications.items():
         try:
-            manifest.notification(str(ident))
+            notification = manifest.notification(str(ident))
         except UnknownNotification:
             doc.problems.append(f"{ident} is not a declared notification")
             continue
         try:
-            doc.notifications[str(ident)] = parse_rule_fields(value)
+            fields = parse_rule_fields(value)
         except ValueProblem as exc:
             doc.problems.append(f"{ident}: {exc}")
+            continue
+        # Stored before the manifest said otherwise. Kept, it would make write_doc refuse
+        # every later change to the project.
+        refused = notification.refused(fields)
+        doc.problems.extend(refused.values())
+        doc.notifications[str(ident)] = {name: v for name, v in fields.items() if name not in refused}
     return doc
 
 
@@ -885,8 +908,8 @@ def write_doc(
         except ValueProblem as exc:
             problems.append(f"{ident}: {exc}")
             continue
-        if notification.critical and checked.get("enabled") is False:
-            problems.append(f"{ident} is critical and cannot be switched off")
+        if refused := notification.refused(checked):
+            problems.extend(refused.values())
             continue
         if checked:
             out_notifications[ident] = {k: list(v) if isinstance(v, tuple) else v for k, v in checked.items()}

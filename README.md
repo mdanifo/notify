@@ -19,9 +19,9 @@ The email helpers are as they were in 0.2.0; the rest is new in 0.3.0.
 There is no PyPI package. Install from git, pinned to a tag:
 
 ```bash
-pip install "notify @ git+https://github.com/mdanifo/notify@v0.3.0"
+pip install "notify @ git+https://github.com/mdanifo/notify@v0.4.0"
 # with the SSM Parameter Store path:
-pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.3.0"
+pip install "notify[ssm] @ git+https://github.com/mdanifo/notify@v0.4.0"
 ```
 
 `boto3` is only needed for the SSM path. A caller configured from environment
@@ -169,6 +169,10 @@ laid over it, decides the rest:
   Nothing is held back. Email is not affected.
 - **`critical: true`** in the manifest, or **`urgent=True`** in the call:
   ignores off, pause and quiet hours.
+- **`fixed_recipients: true`** in the manifest: who gets it stays what the
+  manifest says and cannot be changed centrally, for a message that must reach
+  nobody else. Everything else about it still can. Needs 0.4.0: older versions
+  refuse a manifest with a field they do not know.
 - **`channels=["push"]`** in the call picks among the channels the rule
   allows, for an application whose items choose their own channel. If the rule
   allows none of them, the rule's channels are used.

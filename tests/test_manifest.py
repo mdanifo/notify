@@ -68,6 +68,9 @@ notifications:
   - id: watcher-failed
     title: Watcher failures
     critical: true
+  - id: gifts-bought
+    title: Gifts bought
+    fixed_recipients: true
 """
 
 
@@ -262,6 +265,7 @@ def test_every_problem_is_reported_at_once():
                 7,
                 {"id": "Bad Id"},
                 {"id": "x", "critical": "yes", "default": {"channels": ["sms"], "colour": 1}, "extra": 1},
+                {"id": "z", "fixed_recipients": "yes"},
                 {"id": "y", "critical": True, "default": {"enabled": False}},
             ],
         }
@@ -296,6 +300,7 @@ def test_every_problem_is_reported_at_once():
         "notification 2: id must be",
         "notification x: unknown field 'extra'",
         "notification x: critical must be true or false",
+        "notification z: fixed_recipients must be true or false",
         "notification x: default: channels may only hold: email, push; colour is not a field",
         "notification y: a critical notification cannot be off by default",
     ):
@@ -353,6 +358,9 @@ def test_a_rule_is_its_default_with_fields_replaced(manifest):
     assert alert.effective() == alert.default
     # A critical notification stays on whatever the document says.
     assert manifest.notification("watcher-failed").effective({"enabled": False}).enabled is True
+    # Fixed recipients stay the manifest's; the rest of the rule can change.
+    gifts = manifest.notification("gifts-bought").effective({"to": ("alex",), "priority": "high"})
+    assert (gifts.to, gifts.priority) == (("owner",), "high")
 
 
 @pytest.mark.parametrize(
@@ -408,7 +416,12 @@ def test_writing_a_document_refuses_what_does_not_fit(manifest):
         m.write_doc(
             manifest,
             {"buy_now_discount_pct": 91, "nope": 1, "ntfy.topic": "x", "emails_on": False},
-            {"deal-alert": {"priority": "loud"}, "missing": {}, "watcher-failed": {"enabled": False}},
+            {
+                "deal-alert": {"priority": "loud"},
+                "missing": {},
+                "watcher-failed": {"enabled": False},
+                "gifts-bought": {"to": ["owner", "alex"]},
+            },
         )
     text = str(caught.value)
     for expected in (
@@ -419,10 +432,31 @@ def test_writing_a_document_refuses_what_does_not_fit(manifest):
         "deal-alert: priority must be one of",
         "missing is not a declared notification",
         "watcher-failed is critical and cannot be switched off",
+        "gifts-bought has fixed recipients: its project says who gets it",
     ):
         assert expected in text, expected
     with pytest.raises(ValueProblem, match="a parameter holds 4096"):
         m.write_doc(manifest, {"stores": ["gamma"] * 1000}, {})
+
+
+def test_a_rule_the_manifest_no_longer_allows_does_not_block_other_changes(manifest):
+    # Stored while the manifest still allowed it: left out with the reason, so the next save goes through.
+    stored = {
+        "v": 1,
+        "settings": {},
+        "notifications": {
+            "watcher-failed": {"enabled": False, "priority": "high"},
+            "gifts-bought": {"to": ["alex"], "channels": ["push"]},
+        },
+    }
+    doc = m.read_doc(manifest, json.dumps(stored))
+    assert doc.notifications == {"watcher-failed": {"priority": "high"}, "gifts-bought": {"channels": ("push",)}}
+    assert doc.problems == [
+        "watcher-failed is critical and cannot be switched off",
+        "gifts-bought has fixed recipients: its project says who gets it",
+    ]
+    text = m.write_doc(manifest, {"buy_now_discount_pct": 40}, doc.notifications)
+    assert m.read_doc(manifest, text).problems == []
 
 
 def test_reading_a_document_keeps_what_is_valid(manifest):
