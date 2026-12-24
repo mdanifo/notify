@@ -533,3 +533,33 @@ def test_send_through_the_real_senders(monkeypatch):
     assert result.sent == ("push", "email")
     assert sent == [("connect", "smtp.gmail.com", 587), ("login", "sender@example.com"), ("mail", "owner@example.com", "In stock")]
     assert json.loads(opener.requests[0][0].data)["topic"] == "owner-topic"
+
+
+def test_what_an_email_carries_is_passed_on_and_a_push_ignores_it(monkeypatch):
+    out = Outbox(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(sending, "send_email", lambda subject, body, config, **extras: seen.update(extras))
+    source = {"/example/prod/settings": rules(digest={"channels": ["email", "push"]})}
+    result = make(Source(**source)).send(
+        "digest", "Weekly", "text", html='<img src="cid:chart">', images={"chart": b"png"},
+        attachments={"review.csv": b"a,b"}, reply_to="replies@example.com", from_name="Reports",
+    )
+    assert "email" in result.sent
+    assert seen == {
+        "html_body": '<img src="cid:chart">', "images": {"chart": b"png"}, "attachments": {"review.csv": b"a,b"},
+        "reply_to": "replies@example.com", "from_name": "Reports",
+    }
+    assert all(set(push) == {"title", "message", "config", "priority", "tags", "click"} for push in out.pushes)
+
+
+def test_a_stand_in_for_the_short_call_still_fits_when_nothing_more_is_given(monkeypatch):
+    out = Outbox(monkeypatch)  # its email() takes html_body only
+    assert make().send("digest", "S", "text", attachments={}, reply_to=None).sent == ("email",)
+    assert len(out.mails) == 1
+
+
+def test_images_without_html_are_refused_before_anything_is_sent(monkeypatch):
+    out = Outbox(monkeypatch)
+    with pytest.raises(ValueError, match="html"):
+        make().send("digest", "S", "text", images={"chart": b"png"})
+    assert out.mails == [] and out.pushes == []

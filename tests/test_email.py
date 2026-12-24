@@ -111,3 +111,54 @@ def test_log_alert_warns_with_the_message_as_record_fields(caplog):
     (record,) = [r for r in caplog.records if "SMTP not configured" in r.message]
     assert record.levelno == logging.WARNING
     assert (record.event, record.subject, record.body) == ("email_logged", "Subj", "body")
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+def test_inline_images_attachments_reply_address_and_sender_name():
+    send_email(
+        "Weekly", "plain text", _cfg(), html_body='<img src="cid:chart">',
+        images={"chart": PNG}, attachments={"out/review.csv": b"a,b\n1,2\n"},
+        reply_to="replies@x.com", from_name="Reports",
+    )
+    msg = _FakeSMTP.instances[0].sent
+    assert msg["From"] == "Reports <me@x.com>"
+    assert msg["Reply-To"] == "replies@x.com"
+    assert msg.get_content_type() == "multipart/mixed"
+    body, attachment = msg.iter_parts()
+    assert body.get_content_type() == "multipart/alternative"
+    plain, related = body.iter_parts()
+    assert plain.get_content().strip() == "plain text"
+    assert related.get_content_type() == "multipart/related"
+    html, image = related.iter_parts()
+    assert "cid:chart" in html.get_content()
+    assert (image.get_content_type(), image["Content-ID"], image.get_content()) == ("image/png", "<chart>", PNG)
+    assert image.get_content_disposition() == "inline"
+    assert (attachment.get_content_type(), attachment.get_filename()) == ("text/csv", "review.csv")
+    assert attachment.get_content_disposition() == "attachment"
+    assert msg.get_body(preferencelist=("html",)) is html
+
+
+def test_a_plain_message_is_built_as_before():
+    send_email("S", "text", _cfg(), html_body="<p>hi</p>")
+    msg = _FakeSMTP.instances[0].sent
+    assert msg.get_content_type() == "multipart/alternative"
+    assert (msg["From"], msg["Reply-To"]) == ("me@x.com", None)
+
+
+def test_a_sender_already_written_with_a_name_keeps_it():
+    send_email("S", "text", _cfg(from_address="Bot <bot@x.com>"), from_name="Reports")
+    assert _FakeSMTP.instances[0].sent["From"] == "Bot <bot@x.com>"
+
+
+def test_an_image_type_is_told_from_its_first_bytes_and_an_unknown_file_is_generic():
+    send_email("S", "t", _cfg(), html_body="<p/>", images={"photo": b"\xff\xd8\xff" + b"0" * 9}, attachments={"data.zzz": b"x"})
+    kinds = [part.get_content_type() for part in _FakeSMTP.instances[0].sent.walk()]
+    assert "image/jpeg" in kinds and "application/octet-stream" in kinds
+
+
+def test_images_without_html_are_a_mistake_in_the_call():
+    with pytest.raises(ValueError, match="html_body"):
+        send_email("S", "t", _cfg(), images={"chart": PNG})
+    assert _FakeSMTP.instances == []
