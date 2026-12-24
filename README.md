@@ -183,6 +183,20 @@ laid over it, decides the rest:
   instead of carrying on unheard. `raise_errors=False` returns the result
   instead.
 
+An e-mail can carry more than text (0.5.0), through `cfg.send` or `send_email`:
+
+```python
+cfg.send("weekly-report", "Weekly report", "Best viewed as HTML.",
+         html='<img src="cid:chart">',
+         images={"chart": png_bytes},            # shown inside the HTML
+         attachments={"review.csv": csv_bytes},  # files, by name
+         reply_to="replies@example.com",         # where a reply goes
+         from_name="Example Reports")            # the name beside the sender's address
+```
+
+They apply to the e-mail only; a push of the same notification ignores them.
+The sender's address stays the mail login's.
+
 Recipients come from the people document (`<shared>/people`). `owner`, and
 anyone not listed there, is the project's own recipient, which is what the
 email helpers already read: `ALERT_EMAIL_TO` or `alert-email/to` for email,

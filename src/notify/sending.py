@@ -42,7 +42,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .email import EmailConfig, send_email
 from .manifest import CHANNELS, OWNER, Person, Rule, read_people
@@ -161,7 +161,9 @@ def _recipients(cfg: Any, rule: Any, channel: str, fallback: Optional[str] = Non
     return found
 
 
-def _send_email(cfg: Any, rule: Any, subject: str, body: str, html: Optional[str], url: Optional[str]) -> None:
+def _send_email(
+    cfg: Any, rule: Any, subject: str, body: str, html: Optional[str], url: Optional[str], extras: Mapping[str, Any]
+) -> None:
     to = _recipients(cfg, rule, "email")
     if not to:
         names = _both(cfg, "alert-email/to") + [cfg.manifest.people_parameter]
@@ -182,7 +184,8 @@ def _send_email(cfg: Any, rule: Any, subject: str, body: str, html: Optional[str
     )
     if url and url not in body:
         body = f"{body.rstrip()}\n\n{url}\n"
-    send_email(subject, body, config, html_body=html)
+    # Only what the caller gave is passed on, so a stand-in written for the short call still fits.
+    send_email(subject, body, config, html_body=html, **extras)
 
 
 def _send_push(
@@ -239,6 +242,10 @@ def send(
     *,
     html: Optional[str] = None,
     url: Optional[str] = None,
+    images: Optional[Mapping[str, bytes]] = None,
+    attachments: Optional[Mapping[str, bytes]] = None,
+    reply_to: Optional[str] = None,
+    from_name: Optional[str] = None,
     channels: Optional[Sequence[str]] = None,
     priority: Optional[str] = None,
     tags: Sequence[str] = (),
@@ -253,6 +260,10 @@ def send(
     ``cfg`` is a ``notify.settings.Settings``; ``cfg.send(...)`` is the same call.
     """
     notification = cfg.manifest.notification(notification_id)
+    if images and not html:
+        raise ValueError("images are shown by the HTML body: pass html too")
+    given = {"images": images, "attachments": attachments, "reply_to": reply_to, "from_name": from_name}
+    extras = {name: value for name, value in given.items() if value}
     if priority is not None and priority not in PRIORITIES:
         raise ValueError(f"priority must be one of: {', '.join(PRIORITIES)}")
     asked = tuple(channels or ())
@@ -302,7 +313,7 @@ def send(
         nonlocal went_quietly
         try:
             if channel == "email":
-                _send_email(cfg, rule, subject, body, html, url)
+                _send_email(cfg, rule, subject, body, html, url, extras)
             else:
                 _send_push(cfg, rule, subject, body, url, push_level, tags, fallback_topic)
                 went_quietly = went_quietly or push_level != level
