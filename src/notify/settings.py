@@ -27,6 +27,7 @@ import os
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from .log import DynamoLog, NullLog, pick_log
 from .manifest import (
     Doc,
     Global,
@@ -56,6 +57,8 @@ __all__ = [
     "FileSource",
     "NullSource",
     "SsmSource",
+    "NullLog",
+    "DynamoLog",
     "SourceError",
     "UnknownSetting",
     "UnknownNotification",
@@ -72,6 +75,8 @@ class Settings:
     ``ttl`` is how long a value read from the source is reused, in seconds;
     by default the source's own (15 for Parameter Store, none for a synced
     file, which is read again when it changes), or ``NOTIFY_SETTINGS_TTL``.
+    ``log`` is where sends are recorded; by default what ``NOTIFY_LOG_TABLE``
+    asks for, which is nowhere when it is not set (``notify.log``).
     """
 
     def __init__(
@@ -83,10 +88,12 @@ class Settings:
         ttl: Optional[float] = None,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], dt.datetime] = _utcnow,
+        log: Any = None,
     ) -> None:
         self.manifest = manifest
         self.source = source if source is not None else NullSource()
         self._env = os.environ if env is None else env
+        self.log = log if log is not None else pick_log(self._env)
         if ttl is None:
             ttl = float(getattr(self.source, "ttl", 0.0))
             override = self._env.get(TTL_ENV, "").strip()

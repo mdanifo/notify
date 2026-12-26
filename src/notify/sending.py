@@ -32,6 +32,9 @@ text are logged at ERROR (event ``notification_undelivered``), so they are not
 lost, and ``DeliveryError`` is raised: a job that cannot notify should fail
 loudly. A partial delivery returns normally, with what failed in the result.
 
+Every call that gets this far is recorded when ``NOTIFY_LOG_TABLE`` is set, also
+one that was suppressed or failed: see ``notify.log``.
+
 A channel's reason tells "is not configured" from "could not be read from the
 central settings": the second is an outage or a missing permission, not a
 missing value.
@@ -45,6 +48,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .email import EmailConfig, send_email
+from .log import safely
 from .manifest import CHANNELS, OWNER, Person, Rule, read_people
 from .push import DEFAULT_URL, PRIORITIES, PushConfig, PushError, quieter, send_push
 
@@ -288,6 +292,7 @@ def send(
                 "quiet": result.quiet,
             },
         )
+        safely(cfg.log, cfg.manifest.project, result, now)
         return result
 
     if not exempt:
