@@ -212,6 +212,19 @@ topic, an address, a token or a password.
 `send_push(title, message, PushConfig(topic), priority=..., tags=..., click=...)`
 is the helper underneath, for a caller that does its own deciding.
 
+### A record of what was sent
+
+With `NOTIFY_LOG_TABLE` set to a DynamoDB table, `cfg.send` writes one row per
+call (0.6.0): which notification, when, which channels delivered, which failed
+and why, or that it was off or paused. Never the subject, the text, an address
+or a topic. Without it nothing is recorded.
+
+The table has a partition key `pk` and a sort key `sk`, both strings, and its
+TTL on `expires`, 90 days after the send. Each project writes only its own
+partition, `sent#<project>`, so its role needs `dynamodb:PutItem` with the
+condition `dynamodb:LeadingKeys` = `sent#<project>`. The row is written after
+the send; a log that cannot be written is one warning and changes nothing else.
+
 ## Command line
 
 For shell scripts and cron jobs. `--manifest` names the manifest; otherwise
