@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -14,10 +14,10 @@ dependencies = []
 
 [project.optional-dependencies]
 # Only needed for the SSM Parameter Store path; env-only callers don't need it.
-ssm = ["boto3>=1.28"]
+ssm = ["boto3>=1.45.9"]
 # Reading a YAML manifest (notify.settings). The email helpers need neither extra.
-settings = ["PyYAML>=6"]
-dev = ["pytest>=7", "boto3>=1.28", "PyYAML>=6"]
+settings = ["PyYAML>=6.0.5"]
+dev = ["pytest>=9.2.0", "boto3>=1.45.9", "PyYAML>=6.0.5"]
 
 [project.scripts]
 notify = "notify.cli:main"
